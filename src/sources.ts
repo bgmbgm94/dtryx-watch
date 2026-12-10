@@ -18,11 +18,23 @@ export const DAISO_FILES = ['cinemas.generated.json', 'location.ts'] as const;
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
 const TIMEOUT_MS = 30_000;
 
+/** 네트워크 오류에 호스트와 원인 코드(ECONNRESET, UND_ERR_CONNECT_TIMEOUT 등)를 붙입니다. */
+export function describeFetchError(url: string, error: unknown): string {
+  const host = new URL(url).host;
+  const err = error as { name?: string; message?: string; cause?: { code?: string; message?: string } };
+  const cause = err?.cause?.code ?? err?.cause?.message ?? err?.name ?? '';
+  return `${host} 연결 실패: ${err?.message ?? String(error)}${cause ? ` (${cause})` : ''}`;
+}
+
 async function get(url: string): Promise<Response> {
-  return fetch(url, {
-    headers: { 'User-Agent': USER_AGENT, Accept: 'application/json, */*' },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  try {
+    return await fetch(url, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json, */*' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (error) {
+    throw new Error(describeFetchError(url, error));
+  }
 }
 
 interface DtryxRecord {

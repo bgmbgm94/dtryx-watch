@@ -1,7 +1,24 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { parseDaisoJson, parseDaisoLocationTs, parseDtryxList } from '../src/sources.ts';
+import { describeFetchError, parseDaisoJson, parseDaisoLocationTs, parseDtryxList } from '../src/sources.ts';
+
+describe('describeFetchError', () => {
+  it('호스트와 원인 코드를 붙인다', () => {
+    const error = new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+    assert.equal(
+      describeFetchError('https://api.dtryx.com/x?y=1', error),
+      'api.dtryx.com 연결 실패: fetch failed (ECONNRESET)',
+    );
+  });
+  it('원인이 없으면 오류 이름을 쓴다', () => {
+    const error = Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+    assert.equal(
+      describeFetchError('https://raw.githubusercontent.com/a', error),
+      'raw.githubusercontent.com 연결 실패: The operation was aborted due to timeout (TimeoutError)',
+    );
+  });
+});
 
 function record(code: string, brand = 'etc') {
   return { BrandCd: brand, CinemaCd: code, CinemaNm: `극장${code}`, CinemaNmEng: '', Region: 'KR-11' };
