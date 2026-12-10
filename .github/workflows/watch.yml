@@ -1,0 +1,110 @@
+name: Dtryx watch
+
+on:
+  schedule:
+    - cron: '30 0 * * *' # 매일 09:30 KST
+  workflow_dispatch:
+    inputs:
+      simulate:
+        description: '알림 경로 시험: 기준에서 아트나인을 지운 뒤 실행 (기준은 커밋하지 않음)'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths-ignore: ['data/**']
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: dtryx-watch
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  watch:
+    needs: test
+    if: ${{ github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Simulate change
+        if: ${{ inputs.simulate }}
+        run: |
+          node -e "
+            const fs = require('fs');
+            const p = 'data/state.json';
+            const s = JSON.parse(fs.readFileSync(p, 'utf8'));
+            delete s.dtryx['000162'];
+            fs.writeFileSync(p, JSON.stringify(s));
+          "
+
+      - name: Run watcher
+        id: run
+        run: |
+          set +e
+          node src/watch.ts --no-notify --data-dir data
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          case "$code" in 0|2|10) exit 0 ;; *) exit "$code" ;; esac
+
+      - name: Open issue
+        if: ${{ steps.run.outputs.code != '0' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.run.outputs.code }}
+          PREFIX: ${{ inputs.simulate && '[시험] ' || '' }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          today=$(TZ=Asia/Seoul date +%F)
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          body="$(cat data/report.md)
+
+          [실행 로그]($run_url)
+
+          cc @$OWNER"
+          if [ "$CODE" = 10 ]; then
+            label=dtryx-change
+            title="${PREFIX}디트릭스 감시: 변경 감지 $today"
+          else
+            label=dtryx-error
+            title="${PREFIX}디트릭스 감시: 조회 실패"
+          fi
+          gh label create "$label" --force >/dev/null
+          if [ "$label" = dtryx-error ]; then
+            # 실패가 이어지면 이슈를 새로 만들지 않고 열린 이슈에 코멘트한다
+            open=$(gh issue list --label "$label" --state open --json number --jq '.[0].number // empty')
+            if [ -n "$open" ]; then
+              gh issue comment "$open" --body "$body"
+              exit 0
+            fi
+          fi
+          gh issue create --title "$title" --label "$label" --body "$body"
+
+      - name: Commit baseline
+        if: ${{ steps.run.outputs.code == '10' && !inputs.simulate }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/state.json
+          git commit -m "chore: 디트릭스 목록 기준 갱신 $(TZ=Asia/Seoul date +%F)"
+          git push

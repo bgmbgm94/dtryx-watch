@@ -1,0 +1,20 @@
+{
+  "name": "dtryx-watch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "디트릭스 극장 목록 변경 감시 (daiso-mcp 카탈로그 비교)",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "watch": "node src/watch.ts",
+    "check": "node src/watch.ts --no-notify --dry-run",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.0.2"
+  }
+}
